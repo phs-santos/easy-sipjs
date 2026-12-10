@@ -8,6 +8,13 @@
 
 ### Corrigido
 
+- `connect()` não derruba mais o provider na primeira conexão: a guarda lia `connectionState` depois de já tê-lo movido para `connecting`, então todo registro chamava `provider.unregister()` antes da hora, com o erro engolido.
+- `diagnose()` passa a usar a Permissions API para saber se há permissão de microfone, em vez de procurar a string "sem permissão" no label do dispositivo (que quebrava com qualquer tradução e reportava falta de permissão em browsers que escondem os labels). O fallback olha a presença do label, não o seu conteúdo.
+- `session.onTerminate` volta a ser legível como o callback que o app atribuiu. O cliente redefinia a propriedade com um getter que devolvia a limpeza interna; sessões com `on()` agora usam o event bus e só providers legados mantêm a interceptação.
+- `unsubscribePresence()` aceita tanto o ramal quanto a chave `event:uri` usada pelo provider. Antes, cancelar pela chave do provider deixava a entrada no cliente e a inscrição voltava no próximo registro.
+- Liberar o elemento de mídia limpa os listeners `onaddtrack`/`onremovetrack` instalados no stream, que continuavam chamando `play()` num elemento já solto.
+- `package.json` declara MIT, igual ao arquivo `LICENSE` (declarava ISC).
+
 - Presença/BLF anuncia `Accept` PIDF/dialog-info e aguarda o primeiro NOTIFY antes de confirmar a assinatura. Rejeições e timeout de 32 s passam a gerar `subscription-failed`/`subscription-timeout`, em vez de sucesso falso. PIDF aceita namespaces XML e espaços em `basic`.
 
 - SIP.js: retomar a câmera depois de `downgradeToAudio()` recaptura vídeo no emissor já negociado, sem depender do cache de constraints nem reabrir o microfone.
