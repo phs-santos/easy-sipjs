@@ -1027,6 +1027,11 @@ export class SipClient {
             this.emitter.emit("session-quality", session, snapshot)
         );
 
+        // Sessions with an event bus already reported termination above. Leaving
+        // `onTerminate` untouched keeps it readable as whatever the app assigned;
+        // only legacy providers without `on` still need it intercepted.
+        if (session.on) return;
+
         let userOnTerminate = session.onTerminate;
         const internalCleanup = () => {
             removeSession();
