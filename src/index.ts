@@ -1191,12 +1191,7 @@ export class SipClient {
             );
 
         try {
-            const devices = await this.devices.list();
-            hasMicrophonePermission = devices.some(
-                (device) =>
-                    device.kind === "microphone" &&
-                    !device.label.includes("sem permissão")
-            );
+            hasMicrophonePermission = await this.hasMicrophoneAccess();
         } catch {
             warnings.push("Não foi possível listar dispositivos de mídia.");
         }
@@ -1221,6 +1216,34 @@ export class SipClient {
         };
 
         return diagnostics;
+    }
+
+    /**
+     * Asks the Permissions API first and only falls back to device labels, which
+     * browsers expose once access is granted. Never matches on the label text
+     * itself: those strings are localized placeholders, not a permission state.
+     */
+    private async hasMicrophoneAccess(): Promise<boolean> {
+        const permissions =
+            typeof navigator === "undefined" ? undefined : navigator.permissions;
+        if (permissions?.query) {
+            try {
+                const status = await permissions.query({
+                    name: "microphone" as PermissionName,
+                });
+                if (status.state === "granted") return true;
+                if (status.state === "denied") return false;
+            } catch {
+                // Some browsers don't know the "microphone" descriptor; fall through.
+            }
+        }
+
+        const enumerate = navigator?.mediaDevices?.enumerateDevices;
+        if (!enumerate) return false;
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        return devices.some(
+            (device) => device.kind === "audioinput" && !!device.label
+        );
     }
 
     async sendMessage(destination: string, body: string): Promise<void> {
