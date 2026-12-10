@@ -224,6 +224,31 @@ describe("SipClient connect()", () => {
         );
     });
 
+    it("does not tear down a provider that has nothing registered yet", async () => {
+        const { provider } = createFakeProvider();
+        const client = new SipClient(credentials, { customProvider: provider });
+
+        await client.connect();
+
+        expect(provider.unregister).not.toHaveBeenCalled();
+    });
+
+    it("replaces a previous registration when connect() runs after a failure", async () => {
+        const register = vi
+            .fn()
+            .mockRejectedValueOnce(new Error("REGISTER rejected with SIP 403."))
+            .mockResolvedValue(undefined);
+        const { provider } = createFakeProvider({ register });
+        const client = new SipClient(credentials, { customProvider: provider });
+
+        await expect(client.connect()).rejects.toThrow(/403/);
+        expect(provider.unregister).not.toHaveBeenCalled();
+
+        await client.connect();
+
+        expect(provider.unregister).toHaveBeenCalledTimes(1);
+    });
+
     it("loads only the chosen SIP stack, on demand", async () => {
         const client = new SipClient(credentials, { provider: "sipjs" });
         const provider = await (

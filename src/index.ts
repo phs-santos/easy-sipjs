@@ -409,10 +409,13 @@ export class SipClient {
             return this.getRegisterResult();
         }
 
+        // Read before the state moves to "connecting": the question is whether there
+        // is a previous registration/socket to replace, not what we are doing now.
+        const previousState = this.connectionState;
         this.setConnectionState("connecting");
 
         try {
-            if (this.connectionState !== "disconnected") {
+            if (previousState !== "disconnected") {
                 await provider.unregister();
             }
         } catch (_) {
