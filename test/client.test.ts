@@ -200,6 +200,23 @@ describe("SipClient presence", () => {
         });
         await client.disconnect();
     });
+
+    it("stops restoring a subscription cancelled by its event:uri key", async () => {
+        const { provider, delegates } = createFakeProvider();
+        const client = new SipClient(credentials, { customProvider: provider });
+        await client.connect();
+        await client.subscribePresence("1002", { event: "dialog" });
+
+        await client.unsubscribePresence("dialog:sip:1002@example.com");
+        provider.subscribePresence.mockClear();
+
+        delegates.userAgent!.onDisconnect?.();
+        delegates.register!.onAccept?.(); // registered again after a drop
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(provider.subscribePresence).not.toHaveBeenCalled();
+        await client.disconnect();
+    });
 });
 
 describe("SipClient connect()", () => {

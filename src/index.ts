@@ -885,9 +885,29 @@ export class SipClient {
     }
 
     async unsubscribePresence(target: string): Promise<void> {
-        this.presenceSubscriptions.delete(target);
+        const requested = this.normalizePresenceTarget(target);
+        for (const key of [...this.presenceSubscriptions.keys()]) {
+            if (this.normalizePresenceTarget(key) === requested)
+                this.presenceSubscriptions.delete(key);
+        }
         const provider = await this.getProvider();
         await provider.unsubscribePresence?.(target);
+    }
+
+    /**
+     * Providers key subscriptions as `<event>:<uri>` while apps subscribe by
+     * extension, and both forms have to cancel the same entry — otherwise the
+     * client keeps restoring a subscription the app already dropped. Compared
+     * without the event prefix, the SIP scheme and this client's own domain.
+     */
+    private normalizePresenceTarget(target: string): string {
+        let value = target.trim().toLowerCase();
+        value = value.replace(/^[a-z][a-z0-9.+-]*:(?=sips?:)/, "");
+        value = value.replace(/^sips?:/, "");
+        const domain = this.credentials.domain?.toLowerCase();
+        if (domain && value.endsWith(`@${domain}`))
+            value = value.slice(0, -(domain.length + 1));
+        return value;
     }
 
     private async restorePresenceSubscriptions(): Promise<void> {
