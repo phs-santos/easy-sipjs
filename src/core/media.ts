@@ -28,6 +28,14 @@ export function releaseElement(element?: HTMLMediaElement): void {
     try {
         element.pause();
     } catch (_) {}
+    // The stream outlives the element (sip.js keeps it on the handler), so the
+    // listeners assignStream attached would otherwise keep calling play() on a
+    // released element for the rest of the page's life.
+    const stream = element.srcObject as MediaStream | null;
+    if (stream) {
+        stream.onaddtrack = null;
+        stream.onremovetrack = null;
+    }
     element.srcObject = null;
 }
 
