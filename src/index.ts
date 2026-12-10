@@ -409,10 +409,13 @@ export class SipClient {
             return this.getRegisterResult();
         }
 
+        // Read before the state moves to "connecting": the question is whether there
+        // is a previous registration/socket to replace, not what we are doing now.
+        const previousState = this.connectionState;
         this.setConnectionState("connecting");
 
         try {
-            if (this.connectionState !== "disconnected") {
+            if (previousState !== "disconnected") {
                 await provider.unregister();
             }
         } catch (_) {
@@ -882,9 +885,29 @@ export class SipClient {
     }
 
     async unsubscribePresence(target: string): Promise<void> {
-        this.presenceSubscriptions.delete(target);
+        const requested = this.normalizePresenceTarget(target);
+        for (const key of [...this.presenceSubscriptions.keys()]) {
+            if (this.normalizePresenceTarget(key) === requested)
+                this.presenceSubscriptions.delete(key);
+        }
         const provider = await this.getProvider();
         await provider.unsubscribePresence?.(target);
+    }
+
+    /**
+     * Providers key subscriptions as `<event>:<uri>` while apps subscribe by
+     * extension, and both forms have to cancel the same entry — otherwise the
+     * client keeps restoring a subscription the app already dropped. Compared
+     * without the event prefix, the SIP scheme and this client's own domain.
+     */
+    private normalizePresenceTarget(target: string): string {
+        let value = target.trim().toLowerCase();
+        value = value.replace(/^[a-z][a-z0-9.+-]*:(?=sips?:)/, "");
+        value = value.replace(/^sips?:/, "");
+        const domain = this.credentials.domain?.toLowerCase();
+        if (domain && value.endsWith(`@${domain}`))
+            value = value.slice(0, -(domain.length + 1));
+        return value;
     }
 
     private async restorePresenceSubscriptions(): Promise<void> {
@@ -1023,6 +1046,11 @@ export class SipClient {
         session.on?.("quality", (snapshot) =>
             this.emitter.emit("session-quality", session, snapshot)
         );
+
+        // Sessions with an event bus already reported termination above. Leaving
+        // `onTerminate` untouched keeps it readable as whatever the app assigned;
+        // only legacy providers without `on` still need it intercepted.
+        if (session.on) return;
 
         let userOnTerminate = session.onTerminate;
         const internalCleanup = () => {
@@ -1188,12 +1216,7 @@ export class SipClient {
             );
 
         try {
-            const devices = await this.devices.list();
-            hasMicrophonePermission = devices.some(
-                (device) =>
-                    device.kind === "microphone" &&
-                    !device.label.includes("sem permissão")
-            );
+            hasMicrophonePermission = await this.hasMicrophoneAccess();
         } catch {
             warnings.push("Não foi possível listar dispositivos de mídia.");
         }
@@ -1218,6 +1241,34 @@ export class SipClient {
         };
 
         return diagnostics;
+    }
+
+    /**
+     * Asks the Permissions API first and only falls back to device labels, which
+     * browsers expose once access is granted. Never matches on the label text
+     * itself: those strings are localized placeholders, not a permission state.
+     */
+    private async hasMicrophoneAccess(): Promise<boolean> {
+        const permissions =
+            typeof navigator === "undefined" ? undefined : navigator.permissions;
+        if (permissions?.query) {
+            try {
+                const status = await permissions.query({
+                    name: "microphone" as PermissionName,
+                });
+                if (status.state === "granted") return true;
+                if (status.state === "denied") return false;
+            } catch {
+                // Some browsers don't know the "microphone" descriptor; fall through.
+            }
+        }
+
+        const enumerate = navigator?.mediaDevices?.enumerateDevices;
+        if (!enumerate) return false;
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        return devices.some(
+            (device) => device.kind === "audioinput" && !!device.label
+        );
     }
 
     async sendMessage(destination: string, body: string): Promise<void> {

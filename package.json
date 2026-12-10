@@ -52,7 +52,7 @@
     "bugs": {
         "url": "https://github.com/phs-santos/easy-sipjs/issues"
     },
-    "license": "ISC",
+    "license": "MIT",
     "devDependencies": {
         "@eslint/js": "^10.0.1",
         "@types/node": "^22.10.7",

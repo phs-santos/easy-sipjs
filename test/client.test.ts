@@ -200,6 +200,23 @@ describe("SipClient presence", () => {
         });
         await client.disconnect();
     });
+
+    it("stops restoring a subscription cancelled by its event:uri key", async () => {
+        const { provider, delegates } = createFakeProvider();
+        const client = new SipClient(credentials, { customProvider: provider });
+        await client.connect();
+        await client.subscribePresence("1002", { event: "dialog" });
+
+        await client.unsubscribePresence("dialog:sip:1002@example.com");
+        provider.subscribePresence.mockClear();
+
+        delegates.userAgent!.onDisconnect?.();
+        delegates.register!.onAccept?.(); // registered again after a drop
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(provider.subscribePresence).not.toHaveBeenCalled();
+        await client.disconnect();
+    });
 });
 
 describe("SipClient connect()", () => {
@@ -222,6 +239,31 @@ describe("SipClient connect()", () => {
         await expect(client.connect()).rejects.toThrow(
             "Only the sipjs provider is supported"
         );
+    });
+
+    it("does not tear down a provider that has nothing registered yet", async () => {
+        const { provider } = createFakeProvider();
+        const client = new SipClient(credentials, { customProvider: provider });
+
+        await client.connect();
+
+        expect(provider.unregister).not.toHaveBeenCalled();
+    });
+
+    it("replaces a previous registration when connect() runs after a failure", async () => {
+        const register = vi
+            .fn()
+            .mockRejectedValueOnce(new Error("REGISTER rejected with SIP 403."))
+            .mockResolvedValue(undefined);
+        const { provider } = createFakeProvider({ register });
+        const client = new SipClient(credentials, { customProvider: provider });
+
+        await expect(client.connect()).rejects.toThrow(/403/);
+        expect(provider.unregister).not.toHaveBeenCalled();
+
+        await client.connect();
+
+        expect(provider.unregister).toHaveBeenCalledTimes(1);
     });
 
     it("loads only the chosen SIP stack, on demand", async () => {
